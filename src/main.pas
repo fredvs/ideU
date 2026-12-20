@@ -44,7 +44,7 @@ uses
  mseificompglob,mseifiglob,msescrollbar;
 
 const
-  versiontext = '2.22.0';
+  versiontext = '3.0.0';
   idecaption  = 'ideU' {$ifdef pacpas} + '_PacPas'{$endif} ;
   statname    = 'ideu';
 
@@ -389,7 +389,7 @@ uses
   regmath,
   regmm,
 {$endif}
-{$ifndef mse_no_db}
+{$ifndef darwin}
 regdb, regreport, 
 {$endif}
 {$ifdef mse_with_ifi}
