@@ -2549,7 +2549,6 @@ begin
 
       with sourcefo.ActivePage do
       begin
-        actionsmo.save.Enabled := modified;
         actionsmo.savecust.Enabled := modified;
         undo.Enabled         := edit.canundo;
         redo.Enabled         := edit.canredo;
@@ -2598,7 +2597,6 @@ begin
       findbm9.Enabled   := False;
 
       print.Enabled := False;
-      save.Enabled  := False;
       line.Enabled  := False;
 
       copyword.Enabled := False;
@@ -2648,6 +2646,9 @@ begin
       selectall.Enabled := False;
 
     end;
+    //save.enabled is set only here, once per update. Setting it to false
+    //and then to true in the same update made the menu item flip-flop and
+    //repaint without end (SDL menus flashed after a component was moved).
     if (factivedesignmodule <> nil) then
     begin
       save.Enabled  := factivedesignmodule^.modified;
@@ -2655,13 +2656,20 @@ begin
       Close.Enabled := True;
     end
     else
+    begin
+      if (sourcefo.ActivePage <> nil) and sourcefo.ActivePage.activeentered then
+        save.Enabled := sourcefo.ActivePage.modified
+      else
+        save.Enabled := False;
       Close.Enabled := sourcefo.Count > 0;
+    end;
     closeall.Enabled := (sourcefo.Count > 0) or (designer.modules.Count > 0);
     saveas.Enabled := (factivedesignmodule <> nil) or (sourcefo.ActivePage <> nil);
     mainmenu1.menu.itembyname('project').itembyname('close').Enabled :=
       fprojectloaded;
   end;
 end;
+
 
 function tmainfo.formmenuitemstart: integer;
 begin
