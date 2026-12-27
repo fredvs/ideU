@@ -58,7 +58,11 @@ uses {$ifndef windows}
   msegraphutils,
   msefont,
   mseformatstr,
-  stringconsts;
+  stringconsts  
+   {$ifdef unix},mseatspi{$endif}
+  {$if defined(mswindows) and not defined(usesdl2) and not defined(usesdl3)}
+   ,msemsaa
+  {$endif};
 
 begin
   Gettext.GetLanguageIDs(MSELang, MSEFallbackLang);
