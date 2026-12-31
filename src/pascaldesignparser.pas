@@ -16,21 +16,9 @@
 }
 unit pascaldesignparser;
 
-{$ifdef FPC}{$mode objfpc}{$h+}{$interfaces corba}{$GOTO ON}{$endif}
+{$ifdef FPC}{$mode objfpc}{$h+}{$GOTO ON}{$endif}
 
 interface
-{$ifndef mse_allwarnings}
- {$if fpc_fullversion >= 030100}
-  {$warn 5089 off}
-  {$warn 5090 off}
-  {$warn 5093 off}
-  {$warn 6058 off}
- {$endif}
- {$if fpc_fullversion >= 030300}
-  {$warn 6060 off}
-  {$warn 6018 off}
-  {$endif}
-{$endif}
 uses
  classes,mseparser,typinfo,msetypes,mselist,msestrings,mseclasses,
  msedesignparser;
@@ -86,26 +74,73 @@ procedure parsepascaldef(const adef: pdefinfoty; out atext: string;
 implementation
 uses
  sysutils,msedatalist,msefileutils,msedesigner,sourceupdate,msestream;
- {$ifndef mse_allwarnings}
- {$if fpc_fullversion >= 030100}
-  {$warn 5089 off}
-  {$warn 5090 off}
-  {$warn 5093 off}
-  {$warn 6058 off}
- {$endif}
- {$if fpc_fullversion >= 030300}
-  {$warn 6060 off}
-  {$warn 6018 off}
-  {$endif}
-{$endif}
 type
  tdeflist1 = class(tdeflist);
  tusesinfolist1 = class(tusesinfolist);
+
+function skiptypeprefix(const parser: tpascalparser; const prefix: string): boolean;
+var
+ start: tokenidty;
+begin
+ with parser do begin
+  skipwhitespace;
+  result:= testname(token^,prefix);
+  if result then begin
+   start:= acttoken;
+   nexttoken;
+   skipwhitespace;
+   result:= token^.kind = tk_name;
+   if not result then begin
+    acttoken:= start; //ordinary type name
+   end;
+  end;
+ end;
+end;
+
+function skiptypeparams(const parser: tpascalparser;
+                                  const scope: tdeflist = nil): boolean;
+ //keep nested argument lists together, recording links on the second pass
+var
+ level: integer;
+begin
+ result:= true;
+ with parser do begin
+  if checkoperator('<') then begin
+   level:= 1;
+   repeat
+    case getoperator of
+     '<': inc(level);
+     '>': dec(level);
+     '=',')': begin //incomplete parameter list
+      lasttoken;
+      break;
+     end;
+     #0: begin
+      if (scope <> nil) and (token^.kind = tk_name) then begin
+       skiptypeprefix(parser,'SPECIALIZE');
+       scope.addidentpath(parser,'.');
+      end
+      else begin
+       nexttoken;
+      end;
+     end;
+    end;
+   until eof or (level = 0);
+   result:= level = 0;
+  end;
+ end;
+end;
 
 procedure parsepascaldef(const adef: pdefinfoty; out atext: string;
                                                            out scope: tdeflist);
 var
  parser: tpascalparser;
+
+ function addtyperef: boolean;
+ begin
+  skiptypeprefix(parser,'SPECIALIZE');
+  result:= scope.addidentpath(parser,'.') and skiptypeparams(parser,scope);
+ end;
 
  procedure doaddidents;
  begin
@@ -120,7 +155,7 @@ var
     while checkoperator('^') do begin
     end;
    end;
-   scope.addidentpath(parser,'.');
+   addtyperef;
   end;
  end;
 
@@ -206,7 +241,9 @@ var
      until eof or checkident(ord(pid_end));
     end;
     else begin
-     lasttoken;
+     if ident1 <> pid_invalid then begin
+      lasttoken;
+     end;
      doaddidents;
     end;
    end;
@@ -253,7 +290,7 @@ begin
      if skipnamenoident then begin
       case adef^.kind of
        syk_typedef: begin
-        if checkoperator('=') then begin
+        if skiptypeparams(parser) and checkoperator('=') then begin
          parsetypedef;
         end;
        end;
@@ -267,11 +304,11 @@ begin
         end;
        end;
        syk_classdef: begin
-        if checkoperator('=') and
+        if skiptypeparams(parser) and checkoperator('=') and
                (checkident([ord(pid_class),ord(pid_object)])  >= 0) and
                                                checkoperator('(') then begin
-         scope.addidents(parser,',','.');
-//         doaddidents;
+         while addtyperef and checkoperator(',') do begin
+         end;
         end;
        end;
        syk_interfacedef: begin
@@ -280,6 +317,7 @@ begin
          scope.addidents(parser,#0,'.');
         end;
        end;
+        else; // Case statment added to make compiler happy...
       end;
      end;
     end;
@@ -428,10 +466,6 @@ begin
     while not eof do begin
      defaultstr:= '';
      int1:= getident;
-
-   //  if pascalidentty(int1) = pfSelf
-   //  then paraflags:= [] else
-
      case pascalidentty(int1) of
       pid_const: paraflags:= [pfconst];
       pid_var: paraflags:= [pfvar];
@@ -505,6 +539,7 @@ begin
      mk_method: begin
       akind:= mk_methodfunc;
      end;
+      else; // Case statment added to make compiler happy...
     end;
    end
    else begin
@@ -707,11 +742,28 @@ var
  token1: tokenidty;
  first: boolean;
  int1: integer;
+ str1: string;
+
+ function getancestor(out aname: string): boolean;
+ var
+  part: string;
+ begin
+  skiptypeprefix(self,'SPECIALIZE');
+  aname:= getname;
+  result:= aname <> '';
+  while result and checkoperator('.') do begin
+   part:= getname;
+   result:= part <> '';
+   aname:= aname + '.' + part;
+  end;
+  result:= result and skiptypeparams(self);
+ end;
 
 begin
  ar1:= nil; //compiler warning
  token1:= acttoken;
- result:= getorignamenoident(value) and checkoperator('=') and
+ result:= getorignamenoident(value) and skiptypeparams(self) and
+                  checkoperator('=') and
                   (checkident([integer(pid_class),integer(pid_object)]) >= 0);
  if result then begin
   if checkoperator(';') then begin
@@ -732,20 +784,17 @@ begin
     managedstart:= lasttokenpos;
     name:= lstringtostring(value);
     uppername:= uppercase(name);
-    if checkoperator('(') then begin
-     ar1:= getnamelist;
-     result:= checkoperator(')');
-    end
-    else begin
-     ar1:= nil;
-    end;
-    headerstop:= getsourcepos(acttoken);
-    if ar1 <> nil then begin
-     parentname:= lstringtostring(ar1[0]);
+    if checkoperator('(') and not checkoperator(')') then begin
+     result:= getancestor(parentname);
+     while result and checkoperator(',') do begin
+      result:= getancestor(str1);
+     end;
+     result:= result and checkoperator(')');
     end
     else begin
      parentname:= 'TObject';
     end;
+    headerstop:= getsourcepos(acttoken);
     if result then begin
      deflist:= funitinfopo^.deflist.beginnode(getsourcepos(token1),classinfopo);
      first:= true;
@@ -895,6 +944,7 @@ begin
    pid_begin,pid_record: begin
     inc(blocklevel)
    end;
+    else; // Case statment added to make compiler happy...
   end;
   nexttoken;
  end;
@@ -957,10 +1007,10 @@ var
  statementstart: tokenidty;
  ident1: pascalidentty;
  lstr1: lstringty;
-// bo1: boolean;
+ isgeneric: boolean;
 begin
  while not eof do begin
-  skipwhitespace;
+  isgeneric:= skiptypeprefix(self,'GENERIC');
   statementstart:= acttoken;
   ident1:= pascalidentty(getident);
   case ident1 of
@@ -973,8 +1023,9 @@ begin
    pid_type: begin
    end;
    else begin
+    //Delphi allows TBox and TBox<T> to share a name in the same scope.
     if (ident1 = pid_invalid) and getorigname(lstr1) and
-                                            checkoperator('=') then begin
+       (not isgeneric or skiptypeparams(self)) and checkoperator('=') then begin
      ident1:= pascalidentty(getident);
      case ident1 of
       pid_interface: begin
@@ -1171,6 +1222,7 @@ begin
     pid_end: begin
      dec(blocklevel);
     end;
+     else; // Case statment added to make compiler happy...
    end;
   end
   else begin
@@ -1384,8 +1436,11 @@ begin
  while not eof do begin
   if getident(aident) then begin;
    case pascalidentty(aident) of
-    pid_procedure,pid_method: begin
+    pid_procedure: begin
      parseprocedure(mk_procedure);
+    end;
+    pid_method: begin
+     parseprocedure(mk_method);
     end;
     pid_function: begin
      parseprocedure(mk_function);
@@ -1433,6 +1488,7 @@ begin
       break;
      end;
     end;
+     else; // Case statment added to make compiler happy...
    end;
   end
   else begin
